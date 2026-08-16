@@ -1,0 +1,70 @@
+import React from 'react';
+import './TaskHistory.css';
+
+const STATUS_COLORS = {
+  completed: '#34d399',
+  failed: '#f87171',
+  partial: '#fbbf24',
+  running: '#60a5fa',
+  pending: '#94a3b8',
+};
+
+function TaskHistory({ tasks, onViewTask, onRefresh }) {
+  return (
+    <div className="task-history">
+      <div className="history-header">
+        <h2>Task History</h2>
+        <button className="refresh-btn" onClick={onRefresh}>
+          Refresh
+        </button>
+      </div>
+
+      {tasks.length === 0 ? (
+        <div className="history-empty">
+          No tasks yet. Start a new research task to see it here.
+        </div>
+      ) : (
+        <div className="history-list">
+          {tasks.map((task) => (
+            <div
+              key={task.id}
+              className="history-item"
+              onClick={() => onViewTask(task)}
+            >
+              <div className="history-item-left">
+                <div className="history-goal">{task.goal}</div>
+                <div className="history-meta">
+                  <span>
+                    {task.created_at
+                      ? new Date(task.created_at).toLocaleString()
+                      : '—'}
+                  </span>
+                  <span>{task.total_tokens_used.toLocaleString()} tokens</span>
+                  <span>{task.sub_tasks.length} sub-tasks</span>
+                </div>
+              </div>
+              <div className="history-item-right">
+                <span
+                  className="status-badge"
+                  style={{
+                    color: STATUS_COLORS[task.status] || '#94a3b8',
+                    border: `1px solid ${STATUS_COLORS[task.status] || '#94a3b8'}40`,
+                    padding: '0.25rem 0.6rem',
+                    borderRadius: '12px',
+                    fontSize: '0.72rem',
+                    fontWeight: 600,
+                    textTransform: 'uppercase',
+                  }}
+                >
+                  {task.status}
+                </span>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+export default TaskHistory;
