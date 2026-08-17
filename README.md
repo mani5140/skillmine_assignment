@@ -1,340 +1,311 @@
 # Multi-Agent Research Assistant
 
-A full-stack application powered by a reliable multi-agent system. An orchestrator coordinates three specialist agents — Gatherer, Analyser, and Writer — to produce research briefings from natural language goals. The system emphasises **coordination** and **reliability**: context survives every handoff, the system always terminates, and it degrades gracefully under failure.
+A full-stack app where a small team of AI agents collaborates to produce research briefings. You give it a goal in plain English, and behind the scenes an orchestrator breaks that goal into pieces, hands each piece to the right specialist, and stitches the results together — all while showing you exactly what's happening.
+
+The point isn't just that multiple agents exist. It's that they **work together reliably**: context doesn't get lost between handoffs, the system always finishes (no infinite loops), and when something breaks it tells you honestly instead of hanging or making things up.
 
 ---
 
-## Setup Instructions
+## Quick Start
 
-### Prerequisites
+### What you need
 
 - Python 3.11+
 - Node.js 18+
-- Groq API key (free at https://console.groq.com)
+- A Groq API key (free at https://console.groq.com)
 
-### Backend (5 steps)
+### Setup
 
 ```bash
+# 1. Backend
 cd backend
 python -m venv venv
-venv\Scripts\activate        # Windows (use source venv/bin/activate on Mac/Linux)
+venv\Scripts\activate          # on Mac/Linux: source venv/bin/activate
 pip install -r requirements.txt
-copy .env.example .env       # Then edit .env and add your GROQ_API_KEY
-```
 
-### Frontend
+# 2. Create your .env
+copy .env.example .env
+# Open .env and paste your GROQ_API_KEY
 
-```bash
-cd frontend
+# 3. Frontend
+cd ../frontend
 npm install
 ```
 
-### Run the Application
+### Run
 
-**Terminal 1 — Backend:**
 ```bash
+# Terminal 1
 cd backend
 venv\Scripts\activate
 uvicorn app.main:app --reload --port 8000
-```
 
-**Terminal 2 — Frontend:**
-```bash
+# Terminal 2
 cd frontend
 npm run dev
 ```
 
-Open http://localhost:3000 in your browser.
+Open **http://localhost:3000** and you're good to go.
 
 ---
 
-## Architecture Overview
+## How It Works (Architecture)
+
+Here's what happens when you type a research goal and hit "Start":
 
 ```
-┌─────────────────────────────────────────────────────────────────┐
-│                         USER (Browser)                           │
-│                    React + Vite Frontend                         │
-│         TaskInput → TaskRunner (SSE) → TaskHistory              │
-└──────────────────────────┬──────────────────────────────────────┘
-                           │ HTTP + SSE
-┌──────────────────────────▼──────────────────────────────────────┐
-│                     FastAPI Backend                             │
-│  ┌─────────────────────────────────────────────────────────┐    │
-│  │                    Orchestrator                         │    │
-│  │  • Decomposes goal into sub-tasks via LLM               │    │
-│  │  • Delegates to specialist agents                       │    │
-│  │  • Manages bounded context (ContextPayload)             │    │
-│  │  • Enforces max steps, token budget, timeouts           │    │
-│  │  • Emits trace events via callback → SSE to frontend    │    │
-│  └───────┬─────────────────┬─────────────────┬─────────────┘    │
-│          │                 │                 │                  |
-│  ┌───────▼───────┐  ┌──────▼──────┐ ┌───────▼───────┐           │
-│  │   Gatherer    │  │  Analyser   │ │    Writer     │           │
-│  │  Collects     │  │  Evaluates  │ │  Produces     │           │
-│  │  information  │  │  & synth.   │ │  final doc    │           │
-│  └───────────────┘  └─────────────┘ └───────────────┘           │
-│                                                                  │
-│  ┌──────────────────────────────────────────────────────────┐   │
-│  │  LLM Client (Groq) — retry, backoff, timeout, tokens     │   │
-│  └──────────────────────────────────────────────────────────┘   │
-│  ┌──────────────────────────────────────────────────────────┐   │
-│  │  SQLite Persistence — tasks, trace, results              │   │
-│  └──────────────────────────────────────────────────────────┘   │
-└─────────────────────────────────────────────────────────────────┘
+You type: "What's happening with AI regulation globally?"
+                            │
+                            ▼
+┌──────────────────────────────────────────────────────────┐
+│                      Frontend (React)                      │
+│  Shows real-time trace of which agent is doing what       │
+└─────────────────────────────┬────────────────────────────┘
+                              │ SSE stream
+                              ▼
+┌──────────────────────────────────────────────────────────┐
+│                    FastAPI Backend                         │
+│                                                           │
+│   ┌─────────────────────────────────────────────────┐    │
+│   │               ORCHESTRATOR                       │    │
+│   │                                                  │    │
+│   │  1. Calls LLM to decompose goal into steps      │    │
+│   │  2. Delegates each step to the right agent       │    │
+│   │  3. Passes context between them (bounded)        │    │
+│   │  4. Enforces limits so it can't run forever      │    │
+│   │  5. Assembles final result                       │    │
+│   └──────┬────────────────┬───────────────┬──────────┘    │
+│          │                │               │               │
+│    ┌─────▼─────┐   ┌─────▼─────┐   ┌─────▼─────┐       │
+│    │ GATHERER  │   │ ANALYSER  │   │  WRITER   │       │
+│    │           │   │           │   │           │       │
+│    │ Finds     │   │ Makes     │   │ Writes    │       │
+│    │ facts     │   │ sense of  │   │ the final │       │
+│    │ & data    │   │ the data  │   │ briefing  │       │
+│    └───────────┘   └───────────┘   └───────────┘       │
+│                                                           │
+│   ┌─────────────────────────────────────────────────┐    │
+│   │  Groq LLM Client — with retry & backoff         │    │
+│   └─────────────────────────────────────────────────┘    │
+│   ┌─────────────────────────────────────────────────┐    │
+│   │  SQLite — persists tasks so history survives     │    │
+│   └─────────────────────────────────────────────────┘    │
+└──────────────────────────────────────────────────────────┘
 ```
 
-### Request Flow
-
-1. User enters a research goal in the frontend
-2. Frontend POSTs to `/api/tasks` → creates a task in SQLite
-3. Frontend connects to `/api/tasks/{id}/stream` (SSE)
-4. Backend starts the Orchestrator which:
-   - Calls the LLM to decompose the goal into 2-4 sub-tasks
-   - Delegates each sub-task to the appropriate specialist agent
-   - Passes bounded context between agents at each handoff
-   - Emits trace events through the SSE stream in real-time
-5. Each specialist agent receives context, calls the LLM, returns its result
-6. Orchestrator assembles the final result and persists the completed task
-7. Frontend displays coordination trace, sub-task status, and final briefing
+The frontend connects via Server-Sent Events so you see each step as it happens — not after the whole thing finishes.
 
 ---
 
-## Agents: Design & Roles
+## The Agents
+
+### Why these three?
+
+Research naturally breaks into three cognitive tasks that are better done separately:
+
+1. **Collecting information** is different from analyzing it — a good researcher separates these.
+2. **Analysis** requires looking at everything together and finding patterns, which is a different skill.
+3. **Writing clearly** is its own thing — taking messy analysis and making it readable.
+
+So that's what the agents do:
 
 ### Orchestrator
-- **Role**: Central coordinator — decomposes goals, delegates work, manages state
-- **Why**: A single point of control prevents confusion about task ownership and enables enforcement of global limits (steps, tokens, timeouts)
-- **Capabilities**: Goal decomposition via LLM, dynamic delegation based on task content, context management, trace emission
 
-### Gatherer Agent
-- **Role**: Information collector — finds relevant facts, data, and perspectives on a topic
-- **Why**: Separating collection from analysis lets each agent focus on a single cognitive task, producing better results
-- **Prompt design**: Instructed to be factual and comprehensive, avoid analysis, provide 4-8 key pieces of information
+The coordinator. It doesn't do any "research" itself — it figures out the plan, decides who does what, passes information between agents, and makes sure everything finishes.
 
-### Analyser Agent
-- **Role**: Evaluator — synthesizes gathered information, identifies patterns, draws conclusions
-- **Why**: Analysis on pre-gathered data is more focused than trying to gather and analyse simultaneously
-- **Prompt design**: Instructed to find patterns, assess reliability, produce bullet-point findings
+If an agent fails, the orchestrator handles it (retry, skip, or stop honestly). It also enforces hard limits so a single task can't run forever or burn infinite tokens.
 
-### Writer Agent
-- **Role**: Content producer — transforms analysis into a polished, readable briefing
-- **Why**: A dedicated writing step produces consistently better-structured output than asking an analyst to also write well
-- **Prompt design**: Instructed to produce a self-contained 300-600 word markdown document
+### Gatherer
+
+Collects raw information about the topic. Told to be comprehensive and factual — not to analyze or draw conclusions (that's someone else's job). Usually the first to run.
+
+### Analyser
+
+Takes what the Gatherer found and makes sense of it — identifies key themes, evaluates importance, spots contradictions. Its output is structured (bullet points, findings) so the Writer can work with it easily.
+
+### Writer
+
+Takes the analysis and produces the actual human-readable briefing. This is what the user ultimately reads. It's told to make the document self-contained so someone can read it cold and come away informed.
 
 ---
 
 ## Context & State Strategy
 
-### The Problem
-When one agent's output becomes another's input, information can be lost, corrupted, or grow unboundedly. This is the most common failure in multi-agent systems.
+This is where multi-agent systems usually break. One agent produces output, the next one needs it as input, and somewhere in between things get lost, duplicated, or the context grows until it overflows.
 
-### Our Approach: Bounded ContextPayload
+### How we handle it
 
-The `ContextPayload` is a structured object passed between agents at each handoff:
+There's a `ContextPayload` object that travels between agents. It's structured, not freeform:
 
-```python
-class ContextPayload:
-    goal: str               # The original user goal (immutable)
-    sub_task: str           # Current agent's specific task
-    gathered_info: list     # Gatherer outputs (bounded, trimmed FIFO)
-    analysis: str           # Analyser output (truncated if over budget)
-    key_findings: list      # Extracted bullet points (max 5)
-    constraints: list       # Any constraints from the goal
-    token_count: int        # Current estimated token size
+```
+ContextPayload:
+  goal          → the original user request (never changes)
+  sub_task      → what this specific agent should do right now
+  gathered_info → list of info the Gatherer produced
+  analysis      → the Analyser's output
+  key_findings  → extracted bullet points (max 5)
 ```
 
-### Key Design Decisions
+### Keeping it bounded
 
-1. **Bounded by construction**: The `trim_to_budget()` method ensures context never exceeds the remaining token budget. Oldest gathered info is dropped first (FIFO), then analysis is truncated.
+The context has a `trim_to_budget()` method. Before every handoff, the orchestrator checks: "Is this context too big for what we have left?" If yes, it trims — oldest gathered info gets dropped first, then analysis gets truncated.
 
-2. **Structured, not freeform**: Each field has a specific purpose. Agents receive only what they need — the Writer doesn't see raw gathered info if analysis is available.
+This means the system **cannot** overflow its context window. It might lose some older information, but it will always stay within limits.
 
-3. **Token accounting**: Every context payload tracks its estimated size. The orchestrator checks this before each handoff.
+### What each agent actually sees
 
-4. **Handoff transparency**: Every context handoff emits a trace event showing what was passed (item counts, token size), making it auditable.
+- **Gatherer** gets: the goal + its specific task. It doesn't need prior outputs (it's first).
+- **Analyser** gets: the goal + task + gathered info (last 3 items max).
+- **Writer** gets: goal + task + analysis + key findings. It doesn't see raw gathered info if analysis is available.
 
-### What Each Agent Receives
-
-| Agent | Receives | Doesn't Receive |
-|-------|----------|-----------------|
-| Gatherer | goal, sub_task, constraints | Prior gathered info, analysis |
-| Analyser | goal, sub_task, gathered_info (last 3), constraints | — |
-| Writer | goal, sub_task, analysis, key_findings, gathered_info (bounded) | Raw constraints |
+Every handoff is logged in the trace so you can see exactly what was passed.
 
 ---
 
 ## Reliability Strategy
 
-### Guaranteed Termination
+The system **must** always terminate. This isn't a nice-to-have — it's a hard requirement. Here's how:
 
-The system **cannot** run forever. Three hard limits enforce this:
+### Three hard limits (any one is enough to stop it)
 
-1. **Max Steps (default 10)**: Each LLM call counts as a step. Once reached, remaining sub-tasks are skipped.
-2. **Token Budget (default 8000)**: Total tokens across all agents. Once exhausted, remaining sub-tasks are skipped.
-3. **Per-call Timeout (default 60s)**: Each individual LLM call times out after 60 seconds.
+1. **Max steps = 10** — every LLM call counts. Hit 10, remaining work gets skipped.
+2. **Token budget = 8000** — total across all agents. Exhausted? Stop.
+3. **Per-call timeout = 60s** — a single LLM call can't hang forever.
 
-### Loop Prevention
+### No loops possible
 
-- Sub-tasks are assigned **exactly once** to **one agent** — no task ping-pong.
-- The orchestrator runs sub-tasks sequentially in a fixed order. An agent cannot delegate back to the orchestrator or to another agent.
-- Each sub-task has a clear owner; the orchestrator never re-assigns a completed task.
+The architecture makes loops structurally impossible:
+- Sub-tasks run in a fixed sequence. An agent cannot delegate back to the orchestrator.
+- Each sub-task has exactly one owner. It either completes, fails, or gets skipped.
+- Nothing can re-queue a task that's already been attempted.
 
-### Bounded Cost
+### Cancellation
 
-- Token budget is set per task (configurable via `TOKEN_BUDGET` env var)
-- Each agent call's tokens are tracked and subtracted from the budget
-- The orchestrator checks the budget before each delegation — if exhausted, it stops
+Users can cancel a running task at any time. The orchestrator has a `_cancelled` flag — once set, it skips all remaining steps and saves whatever it has so far.
 
-### Progress Guarantee
+### Human-in-the-loop (optional)
 
-- Every sub-task transitions through: `pending → running → completed/failed/skipped`
-- No sub-task can stay in `running` indefinitely (timeout enforces this)
-- After all sub-tasks are processed (completed, failed, or skipped), the orchestrator always assembles whatever result is available
+You can enable "Approve each step" when creating a task. The orchestrator will pause before each agent runs and wait for you to approve or skip. There's a 5-minute timeout on this — if you walk away, it doesn't hang forever.
 
 ---
 
 ## Failure Handling
 
-### Retry with Exponential Backoff
+Things will go wrong. The LLM will be slow, rate-limited, or return garbage. Here's how the system deals with it:
 
-Each specialist agent gets up to 3 retry attempts (configurable):
-- Attempt 1: immediate
-- Attempt 2: wait 4 seconds
-- Attempt 3: wait 8 seconds
+### Retries with backoff
 
-### Rate Limit Handling
+Each agent gets 3 attempts. If it fails:
+- Wait 4 seconds, try again.
+- Wait 8 seconds, try again.
+- If it still fails → mark as failed, move on.
 
-The LLM client specifically catches `RateLimitError` from OpenAI and backs off exponentially (2s, 4s, 8s). This prevents hammering a rate-limited API and gives it time to recover.
+### Rate limits specifically
 
-### Failure Classification
+Groq's API returns 429 when you hit rate limits. The client catches this and backs off exponentially. It doesn't just fail immediately — it waits and tries again.
 
-| Error Type | Retryable? | Behaviour |
-|------------|-----------|-----------|
-| Rate limit (429) | Yes | Backoff 2^(attempt+1) seconds |
-| Server error (5xx) | Yes | Backoff 2^(attempt+1) seconds |
-| Timeout | Yes | Backoff 2^attempt seconds |
-| Client error (4xx) | No | Fail immediately |
-| JSON parse error | No | Fail immediately |
-| Unexpected exception | No | Fail immediately |
+### What happens when an agent fails permanently
 
-### Graceful Degradation
+The orchestrator **keeps going**. If the Gatherer fails but the Analyser and Writer can still run (maybe with less info), they will. The final result gets a note saying "some sub-tasks failed, result may be incomplete."
 
-When a specialist fails permanently:
-- Its sub-task is marked `failed` with the error message
-- The orchestrator **continues** with remaining sub-tasks
-- If the Writer fails but Gatherer/Analyser succeeded → status `partial`, user gets raw findings
-- If all agents fail → status `failed`, honest error message explaining what went wrong
-- The system **never fabricates** a result or silently drops failures
+### Honest stopping
 
-### Honest Reporting
+If nothing works — all agents fail, can't decompose the goal, etc. — the system stops and tells you exactly what went wrong. It never fabricates a result or pretends everything is fine.
 
-The final result always tells the user:
-- How many sub-tasks completed vs. failed vs. skipped
-- Why something failed (timeout, rate limit, budget exhausted)
-- Whether the result may be incomplete
+### What it never does
+
+- Never hangs silently
+- Never loops between agents
+- Never makes up a result when it couldn't actually produce one
+- Never burns unlimited tokens
 
 ---
 
-## Prompt Design Strategy
+## Prompt Design
 
-### Principles
+### One job per prompt
 
-1. **Single responsibility**: Each agent prompt focuses on one cognitive task (gather OR analyse OR write)
-2. **Clear output format**: Each prompt specifies exactly what format to produce (bullet points, word limits, JSON)
-3. **Role boundaries**: Each prompt explicitly says what NOT to do ("do not analyze" for Gatherer)
-4. **Bounded output**: Max token limits on each LLM call prevent runaway generation
-5. **Low temperature for structure**: Decomposition uses temp=0.3 for predictability; writing uses temp=0.6 for quality
+Each agent has a single, focused system prompt. The Gatherer isn't asked to analyze. The Analyser isn't asked to write beautifully. This separation produces better results than asking one model to do everything.
 
-### Decomposition Prompt Design
+### Output format is specified
 
-The orchestrator's decomposition prompt:
-- Lists available agents with their capabilities
-- Gives rules (2-4 sub-tasks, logical ordering, final task = writer)
-- Specifies JSON output format with example
-- Uses low temperature (0.3) for consistent, parseable output
+Each prompt tells the agent exactly what format to use — word limits, whether to use bullets, what to include and exclude. This makes the outputs predictable and easy for the next agent to consume.
 
-### Agent Prompt Design
+### Temperature choices
 
-Each specialist's system prompt includes:
-- Role identity and responsibilities
-- Output format specification (word limits, structure)
-- Explicit boundaries (what to do and what NOT to do)
-- Temperature tuned to task (0.5 for gathering, 0.4 for analysis, 0.6 for writing)
+- **Decomposition (Orchestrator)**: 0.3 — needs to be predictable, parseable JSON.
+- **Gathering**: 0.5 — some variety in info, but mostly factual.
+- **Analysis**: 0.4 — structured thinking, not too creative.
+- **Writing**: 0.6 — readable prose needs a bit more creativity.
 
----
+### The decomposition prompt
 
-## Coordination Transparency
-
-The system provides full visibility into the coordination process:
-
-1. **Trace Timeline**: Every significant event is logged with timestamp, agent, event type, and message
-2. **Context Snapshots**: At each handoff, the trace shows what was passed (item counts, token sizes)
-3. **Sub-task Status**: Each sub-task shows its status, assigned agent, retries, and any errors
-4. **Token Tracking**: Running total of tokens used, visible in the trace and header
-5. **Real-time Streaming**: Events appear as they happen via SSE, not after the fact
-
----
-
-## API Reference
-
-| Method | Endpoint | Description |
-|--------|----------|-------------|
-| POST | `/api/tasks` | Create a new task |
-| GET | `/api/tasks` | List all tasks (history) |
-| GET | `/api/tasks/{id}` | Get task details |
-| GET | `/api/tasks/{id}/stream` | SSE stream of coordination events |
-| POST | `/api/tasks/{id}/cancel` | Cancel a running task |
-| DELETE | `/api/tasks/{id}` | Delete a task from history |
-| GET | `/health` | Health check |
-
----
-
-## Configuration
-
-All configuration is via environment variables (see `.env.example`):
-
-| Variable | Default | Description |
-|----------|---------|-------------|
-| `GROQ_API_KEY` | — | Your Groq API key (required) |
-| `MODEL_NAME` | `llama-3.1-8b-instant` | Model to use for all agents |
-| `MAX_STEPS` | `10` | Maximum LLM calls per task |
-| `MAX_RETRIES` | `3` | Retry attempts per agent |
-| `TOKEN_BUDGET` | `8000` | Total token budget per task |
-| `TIMEOUT_SECONDS` | `60` | Timeout per LLM call |
+This is the most important one. It tells the orchestrator's LLM call about available agents, their capabilities, ordering rules, and output format (strict JSON). It includes an example so the model knows exactly what's expected.
 
 ---
 
 ## Assumptions
 
-- Users have a Groq API key with access to the configured model
-- The system runs on a single machine (no distributed coordination needed)
-- Tasks are independent — no cross-task state sharing
-- The LLM's training knowledge is sufficient for research (no live web search)
-- SQLite is adequate for persistence (no concurrent multi-user writes expected)
+- **Single user at a time** — SQLite handles one writer at a time, which is fine for this use case.
+- **LLM knowledge is sufficient** — the Gatherer uses model knowledge, not live web search. For many research topics this works; for breaking news it won't.
+- **Groq free tier is adequate** — rate limits exist but the backoff handles them.
+- **Tasks are independent** — no shared memory between different tasks.
 
 ---
 
 ## Improvements (Given More Time)
 
-- **Live web search**: Integrate search APIs so the Gatherer can access current information
-- **Parallel delegation**: Run independent sub-tasks concurrently for faster completion
-- **Human-in-the-loop**: Let users approve/reject individual sub-task results before proceeding
-- **Shared scratchpad**: Allow agents to write to and read from a shared memory
-- **Resumable tasks**: Persist mid-execution state so tasks survive server restarts
-- **Cost dashboard**: Live per-task and aggregate cost tracking with alerts
-- **Dynamic routing**: Let the Analyser request more gathering if information is insufficient
-- **Evaluation suite**: Automated tests on fixed goals measuring completion rate, step count, and recovery
-- **WebSocket upgrade**: Replace SSE with WebSocket for bidirectional communication
-- **Multi-model support**: Use different models for different agents (cheaper model for gathering, stronger for analysis)
-- **Authentication**: Add user accounts and task ownership
-- **Rate limit pooling**: Share rate limit state across tasks to prevent global exhaustion
+Here's what I'd add next, roughly in priority order:
+
+1. **Web search integration** — let the Gatherer actually search the internet instead of relying on training data.
+2. **Parallel execution** — if two sub-tasks don't depend on each other, run them simultaneously.
+3. **Smarter context** — instead of naive truncation, use summarization to compress old context.
+4. **Streaming agent output** — show each agent's response as it's generated, not just after it finishes.
+5. **Cost tracking dashboard** — show cumulative cost per task with alerts.
+6. **Evaluation suite** — automated tests with fixed goals to measure quality and recovery.
+7. **Multiple models** — use a cheaper model for gathering, stronger one for analysis.
+8. **Authentication** — user accounts, task ownership.
+9. **Resumable tasks** — save mid-execution state so tasks survive server restarts.
 
 ---
 
 ## Tech Stack
 
-- **Backend**: Python 3.11, FastAPI, Groq SDK, aiosqlite, Pydantic v2
-- **Frontend**: React 18, Vite 5, react-markdown
-- **Database**: SQLite (file-based, zero config)
-- **Streaming**: Server-Sent Events (SSE)
-- **Styling**: Custom CSS (no framework dependency)
+| Layer | Tech |
+|-------|------|
+| Backend | Python, FastAPI, Groq SDK, Pydantic v2 |
+| Frontend | React 18, Vite 5 |
+| Database | SQLite (via aiosqlite) |
+| Streaming | Server-Sent Events |
+| Styling | Plain CSS (no framework) |
+
+---
+
+## API Endpoints
+
+| Method | Path | Description |
+|--------|------|-------------|
+| POST | `/api/tasks` | Create a task |
+| GET | `/api/tasks` | List all tasks |
+| GET | `/api/tasks/{id}` | Get task details |
+| GET | `/api/tasks/{id}/stream` | SSE stream (runs the task) |
+| POST | `/api/tasks/{id}/cancel` | Cancel running task |
+| POST | `/api/tasks/{id}/approve` | Approve pending step |
+| POST | `/api/tasks/{id}/reject` | Skip pending step |
+| POST | `/api/tasks/{id}/rerun` | Rerun with adjusted goal |
+| DELETE | `/api/tasks/{id}` | Delete from history |
+
+---
+
+## Configuration
+
+Set these in `backend/.env`:
+
+| Variable | Default | What it does |
+|----------|---------|--------------|
+| `GROQ_API_KEY` | — | Your Groq key (required) |
+| `MODEL_NAME` | `openai/gpt-oss-20b` | Which model to use |
+| `MAX_STEPS` | `10` | Max LLM calls per task |
+| `MAX_RETRIES` | `3` | Retries per agent |
+| `TOKEN_BUDGET` | `8000` | Total token cap per task |
+| `TIMEOUT_SECONDS` | `60` | Per-call timeout |
