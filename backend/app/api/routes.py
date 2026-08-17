@@ -1,4 +1,4 @@
-"""API routes: task creation, status, history, and SSE streaming."""
+"""API routes: task creation, status, history, SSE streaming, human-in-the-loop, rerun."""
 
 from __future__ import annotations
 
@@ -18,7 +18,7 @@ from app.core.orchestrator import Orchestrator
 from app.models.schemas import (
     AgentRole,
     TaskCreate,
-    TaskResponse,
+    TaskRerun,
     TaskState,
     TaskStatus,
     TraceEvent,
@@ -26,8 +26,9 @@ from app.models.schemas import (
 
 router = APIRouter(prefix="/api")
 
-# Active tasks being processed (for cancellation support)
+# Active tasks being processed (for cancellation and approval)
 _active_tasks: dict[str, asyncio.Task] = {}
+_active_orchestrators: dict[str, Orchestrator] = {}
 
 
 def _task_to_response(task: TaskState) -> dict:
@@ -77,22 +78,25 @@ async def create_task(body: TaskCreate):
     task = TaskState(goal=body.goal.strip())
     await save_task(task)
 
-    return {"id": task.id, "status": task.status.value}
+    return {
+        "id": task.id,
+        "status": task.status.value,
+        "human_in_the_loop": body.human_in_the_loop,
+    }
 
 
 @router.get("/tasks/{task_id}/stream")
-async def stream_task(task_id: str):
+async def stream_task(task_id: str, human_in_the_loop: bool = False):
     """
     SSE endpoint: starts task execution and streams trace events in real-time.
-    Each event is a JSON object with the trace event data.
-    Final event includes the complete task result.
+    Pass ?human_in_the_loop=true to enable step-by-step approval.
     """
     task = await get_task(task_id)
     if not task:
         raise HTTPException(status_code=404, detail="Task not found")
 
     if task.status not in (TaskStatus.PENDING, TaskStatus.FAILED):
-        # Task already running or completed — return current state
+        # Task already running or completed — replay existing trace
         async def _replay():
             for event in task.trace:
                 yield f"data: {json.dumps({'type': 'trace', 'event': {'timestamp': event.timestamp.isoformat(), 'agent': event.agent.value, 'event_type': event.event_type, 'message': event.message, 'context_snapshot': event.context_snapshot, 'token_usage': event.token_usage}})}\n\n"
@@ -117,6 +121,7 @@ async def stream_task(task_id: str):
 
         # Set up orchestrator with agents
         orchestrator = Orchestrator()
+        orchestrator.human_in_the_loop = human_in_the_loop
         gatherer = GathererAgent()
         analyser = AnalyserAgent()
         writer = WriterAgent()
@@ -125,11 +130,26 @@ async def stream_task(task_id: str):
         orchestrator.register_agent(AgentRole.ANALYSER, analyser.execute)
         orchestrator.register_agent(AgentRole.WRITER, writer.execute)
 
+        # Store orchestrator reference for approval/cancel
+        _active_orchestrators[task_id] = orchestrator
+
         # Run orchestrator in background
         async def _run():
             try:
                 result = await orchestrator.run(task, emit=emit_event)
                 await save_task(result)
+            except asyncio.CancelledError:
+                task.status = TaskStatus.FAILED
+                task.final_result = "Task was cancelled by the user."
+                task.completed_at = datetime.utcnow()
+                await save_task(task)
+                emit_event(
+                    TraceEvent(
+                        agent=AgentRole.ORCHESTRATOR,
+                        event_type="cancelled",
+                        message="Task cancelled.",
+                    )
+                )
             except Exception as e:
                 task.status = TaskStatus.FAILED
                 task.final_result = f"Unexpected system error: {str(e)}"
@@ -150,7 +170,7 @@ async def stream_task(task_id: str):
 
         try:
             while True:
-                event = await asyncio.wait_for(event_queue.get(), timeout=120)
+                event = await asyncio.wait_for(event_queue.get(), timeout=300)
                 if event is None:
                     break
 
@@ -169,12 +189,13 @@ async def stream_task(task_id: str):
 
         except asyncio.TimeoutError:
             task.status = TaskStatus.FAILED
-            task.final_result = "Task timed out waiting for agent response."
+            task.final_result = "Task timed out waiting for response."
             task.completed_at = datetime.utcnow()
             await save_task(task)
 
         finally:
             _active_tasks.pop(task_id, None)
+            _active_orchestrators.pop(task_id, None)
 
         # Send final complete event
         updated_task = await get_task(task_id)
@@ -211,6 +232,13 @@ async def list_tasks():
 @router.delete("/tasks/{task_id}")
 async def remove_task(task_id: str):
     """Delete a task from history."""
+    # Cancel if still running
+    runner = _active_tasks.get(task_id)
+    if runner and not runner.done():
+        runner.cancel()
+        _active_tasks.pop(task_id, None)
+        _active_orchestrators.pop(task_id, None)
+
     deleted = await delete_task(task_id)
     if not deleted:
         raise HTTPException(status_code=404, detail="Task not found")
@@ -220,17 +248,69 @@ async def remove_task(task_id: str):
 @router.post("/tasks/{task_id}/cancel")
 async def cancel_task(task_id: str):
     """Cancel a running task."""
+    orchestrator = _active_orchestrators.get(task_id)
+    if orchestrator:
+        orchestrator.cancel()
+
     runner = _active_tasks.get(task_id)
     if runner and not runner.done():
         runner.cancel()
+        # Wait briefly for the task to clean up
+        try:
+            await asyncio.wait_for(asyncio.shield(runner), timeout=2)
+        except (asyncio.CancelledError, asyncio.TimeoutError):
+            pass
+
         task = await get_task(task_id)
-        if task:
+        if task and task.status == TaskStatus.RUNNING:
             task.status = TaskStatus.FAILED
             task.final_result = "Task was cancelled by the user."
             task.completed_at = datetime.utcnow()
             await save_task(task)
+
+        _active_tasks.pop(task_id, None)
+        _active_orchestrators.pop(task_id, None)
         return {"status": "cancelled"}
 
     raise HTTPException(status_code=404, detail="No active task found with this ID")
 
 
+@router.post("/tasks/{task_id}/approve")
+async def approve_step(task_id: str):
+    """Approve the pending step in human-in-the-loop mode."""
+    orchestrator = _active_orchestrators.get(task_id)
+    if not orchestrator:
+        raise HTTPException(status_code=404, detail="No active task found")
+
+    orchestrator.approve_step()
+    return {"status": "approved"}
+
+
+@router.post("/tasks/{task_id}/reject")
+async def reject_step(task_id: str):
+    """Reject (skip) the pending step in human-in-the-loop mode."""
+    orchestrator = _active_orchestrators.get(task_id)
+    if not orchestrator:
+        raise HTTPException(status_code=404, detail="No active task found")
+
+    orchestrator.reject_step()
+    return {"status": "rejected"}
+
+
+@router.post("/tasks/{task_id}/rerun")
+async def rerun_task(task_id: str, body: TaskRerun):
+    """Rerun a completed/failed task with an optionally adjusted goal."""
+    original = await get_task(task_id)
+    if not original:
+        raise HTTPException(status_code=404, detail="Original task not found")
+
+    new_goal = body.goal.strip() if body.goal.strip() else original.goal
+    new_task = TaskState(goal=new_goal)
+    await save_task(new_task)
+
+    return {
+        "id": new_task.id,
+        "status": new_task.status.value,
+        "goal": new_task.goal,
+        "human_in_the_loop": body.human_in_the_loop,
+    }
