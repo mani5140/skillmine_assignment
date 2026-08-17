@@ -175,3 +175,30 @@
     grid-template-columns: 1fr 1fr;
   }
 }
+
+/* Form row */
+.form-row {
+  display: flex;
+  align-items: center;
+  gap: 1.5rem;
+}
+
+.hitl-toggle {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  cursor: pointer;
+  font-size: 0.85rem;
+  color: #94a3b8;
+}
+
+.hitl-toggle input[type="checkbox"] {
+  width: 16px;
+  height: 16px;
+  accent-color: #3b82f6;
+  cursor: pointer;
+}
+
+.toggle-label {
+  user-select: none;
+}

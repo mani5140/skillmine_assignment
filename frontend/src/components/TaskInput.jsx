@@ -11,13 +11,14 @@ const EXAMPLES = [
 function TaskInput({ onSubmit }) {
   const [goal, setGoal] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [humanInTheLoop, setHumanInTheLoop] = useState(false);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
     if (!goal.trim() || isSubmitting) return;
 
     setIsSubmitting(true);
-    await onSubmit(goal.trim());
+    await onSubmit(goal.trim(), humanInTheLoop);
     setIsSubmitting(false);
   };
 
@@ -41,13 +42,23 @@ function TaskInput({ onSubmit }) {
           rows={3}
           disabled={isSubmitting}
         />
-        <button
-          className="submit-btn"
-          type="submit"
-          disabled={!goal.trim() || isSubmitting}
-        >
-          {isSubmitting ? 'Starting...' : 'Start Research'}
-        </button>
+        <div className="form-row">
+          <button
+            className="submit-btn"
+            type="submit"
+            disabled={!goal.trim() || isSubmitting}
+          >
+            {isSubmitting ? 'Starting...' : 'Start Research'}
+          </button>
+          <label className="hitl-toggle">
+            <input
+              type="checkbox"
+              checked={humanInTheLoop}
+              onChange={(e) => setHumanInTheLoop(e.target.checked)}
+            />
+            <span className="toggle-label">Approve each step (human-in-the-loop)</span>
+          </label>
+        </div>
       </form>
 
       <div className="examples-section">

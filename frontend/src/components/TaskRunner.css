@@ -328,3 +328,105 @@
   transition: width 0.3s ease;
   border-radius: 2px;
 }
+
+/* Approval panel */
+.approval-panel {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 1rem 1.25rem;
+  background: #1e3a5f;
+  border: 1px solid #3b82f6;
+  border-radius: 10px;
+  animation: pulse-border 2s ease-in-out infinite;
+}
+
+@keyframes pulse-border {
+  0%, 100% { border-color: #3b82f6; }
+  50% { border-color: #60a5fa; }
+}
+
+.approval-info {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.approval-icon {
+  font-size: 1.5rem;
+}
+
+.approval-info strong {
+  color: #f1f5f9;
+  font-size: 0.9rem;
+}
+
+.approval-info p {
+  color: #94a3b8;
+  font-size: 0.8rem;
+  margin-top: 0.2rem;
+}
+
+.approval-actions {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.approve-btn {
+  padding: 0.5rem 1.25rem;
+  background: #10b981;
+  color: white;
+  border: none;
+  border-radius: 6px;
+  font-size: 0.85rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.2s;
+}
+
+.approve-btn:hover {
+  background: #059669;
+}
+
+.reject-btn {
+  padding: 0.5rem 1.25rem;
+  background: transparent;
+  color: #f87171;
+  border: 1px solid #f87171;
+  border-radius: 6px;
+  font-size: 0.85rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.2s;
+}
+
+.reject-btn:hover {
+  background: #ef444420;
+}
+
+/* Action buttons */
+.action-btn.rerun {
+  border-color: #10b981;
+  color: #10b981;
+}
+
+.action-btn.rerun:hover {
+  background: #10b98120;
+}
+
+.action-btn.delete {
+  border-color: #ef4444;
+  color: #ef4444;
+}
+
+.action-btn.delete:hover {
+  background: #ef444420;
+}
+
+/* Waiting trace event highlight */
+.trace-event.waiting {
+  background: #1e3a5f30;
+  border-radius: 6px;
+  padding: 0.5rem;
+  margin: 0 -0.5rem;
+}

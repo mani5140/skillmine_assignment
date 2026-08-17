@@ -19,12 +19,13 @@ const STATUS_ICONS = {
   skipped: '⏭️',
 };
 
-function TaskRunner({ taskId, goal, onComplete, onBack }) {
+function TaskRunner({ taskId, goal, humanInTheLoop, onComplete, onBack, onRerun }) {
   const [traceEvents, setTraceEvents] = useState([]);
   const [subTasks, setSubTasks] = useState([]);
   const [status, setStatus] = useState('running');
   const [finalResult, setFinalResult] = useState('');
   const [totalTokens, setTotalTokens] = useState(0);
+  const [waitingApproval, setWaitingApproval] = useState(null);
   const traceEndRef = useRef(null);
   const eventSourceRef = useRef(null);
 
@@ -44,7 +45,8 @@ function TaskRunner({ taskId, goal, onComplete, onBack }) {
   }, [traceEvents]);
 
   const startStreaming = () => {
-    const es = new EventSource(`${API_BASE}/tasks/${taskId}/stream`);
+    const hitlParam = humanInTheLoop ? '?human_in_the_loop=true' : '';
+    const es = new EventSource(`${API_BASE}/tasks/${taskId}/stream${hitlParam}`);
     eventSourceRef.current = es;
 
     es.onmessage = (event) => {
@@ -53,9 +55,15 @@ function TaskRunner({ taskId, goal, onComplete, onBack }) {
 
         if (data.type === 'trace') {
           setTraceEvents((prev) => [...prev, data.event]);
-          // Track tokens
           if (data.event.token_usage) {
             setTotalTokens((prev) => prev + data.event.token_usage);
+          }
+          // Check if waiting for approval
+          if (data.event.event_type === 'waiting_approval') {
+            setWaitingApproval(data.event.context_snapshot);
+          }
+          if (data.event.event_type === 'approved' || data.event.event_type === 'skipped') {
+            setWaitingApproval(null);
           }
         } else if (data.type === 'complete') {
           const task = data.task;
@@ -63,6 +71,7 @@ function TaskRunner({ taskId, goal, onComplete, onBack }) {
           setSubTasks(task.sub_tasks);
           setFinalResult(task.final_result);
           setTotalTokens(task.total_tokens_used);
+          setWaitingApproval(null);
           es.close();
           if (onComplete) onComplete();
         }
@@ -73,7 +82,6 @@ function TaskRunner({ taskId, goal, onComplete, onBack }) {
 
     es.onerror = () => {
       es.close();
-      // Try to fetch final state
       fetchTaskState();
     };
   };
@@ -88,6 +96,7 @@ function TaskRunner({ taskId, goal, onComplete, onBack }) {
         setTraceEvents(task.trace);
         setFinalResult(task.final_result);
         setTotalTokens(task.total_tokens_used);
+        setWaitingApproval(null);
         if (onComplete) onComplete();
       }
     } catch (err) {
@@ -101,13 +110,43 @@ function TaskRunner({ taskId, goal, onComplete, onBack }) {
       if (eventSourceRef.current) {
         eventSourceRef.current.close();
       }
+      setWaitingApproval(null);
       fetchTaskState();
     } catch (err) {
       console.error('Failed to cancel:', err);
     }
   };
 
+  const handleApprove = async () => {
+    try {
+      await fetch(`${API_BASE}/tasks/${taskId}/approve`, { method: 'POST' });
+    } catch (err) {
+      console.error('Failed to approve:', err);
+    }
+  };
+
+  const handleReject = async () => {
+    try {
+      await fetch(`${API_BASE}/tasks/${taskId}/reject`, { method: 'POST' });
+    } catch (err) {
+      console.error('Failed to reject:', err);
+    }
+  };
+
+  const handleDelete = async () => {
+    if (!confirm('Delete this task from history?')) return;
+    try {
+      await fetch(`${API_BASE}/tasks/${taskId}`, { method: 'DELETE' });
+      if (eventSourceRef.current) eventSourceRef.current.close();
+      if (onComplete) onComplete();
+      onBack();
+    } catch (err) {
+      console.error('Failed to delete:', err);
+    }
+  };
+
   const isRunning = status === 'running' || status === 'pending';
+  const isDone = status === 'completed' || status === 'failed' || status === 'partial';
   const completedSubTasks = subTasks.filter((st) => st.status === 'completed').length;
   const progressPercent = subTasks.length > 0
     ? (completedSubTasks / subTasks.length) * 100
@@ -133,6 +172,16 @@ function TaskRunner({ taskId, goal, onComplete, onBack }) {
               Cancel
             </button>
           )}
+          {isDone && onRerun && (
+            <button className="action-btn rerun" onClick={() => onRerun(taskId, goal)}>
+              Rerun
+            </button>
+          )}
+          {isDone && (
+            <button className="action-btn delete" onClick={handleDelete}>
+              Delete
+            </button>
+          )}
         </div>
       </div>
 
@@ -143,6 +192,29 @@ function TaskRunner({ taskId, goal, onComplete, onBack }) {
           style={{ width: `${progressPercent}%` }}
         />
       </div>
+
+      {/* Human-in-the-loop approval panel */}
+      {waitingApproval && (
+        <div className="approval-panel">
+          <div className="approval-info">
+            <span className="approval-icon">⏸️</span>
+            <div>
+              <strong>Waiting for your approval</strong>
+              <p>
+                Next step: <em>[{waitingApproval.agent}]</em> {waitingApproval.description}
+              </p>
+            </div>
+          </div>
+          <div className="approval-actions">
+            <button className="approve-btn" onClick={handleApprove}>
+              ✓ Approve
+            </button>
+            <button className="reject-btn" onClick={handleReject}>
+              ✗ Skip
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Sub-tasks */}
       {subTasks.length > 0 && (
@@ -182,7 +254,7 @@ function TaskRunner({ taskId, goal, onComplete, onBack }) {
         </div>
         <div className="trace-timeline">
           {traceEvents.map((event, i) => (
-            <div key={i} className="trace-event">
+            <div key={i} className={`trace-event ${event.event_type === 'waiting_approval' ? 'waiting' : ''}`}>
               <div className={`trace-dot ${event.agent}`}></div>
               <div className="trace-content">
                 <div className="trace-message">

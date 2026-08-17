@@ -27,12 +27,12 @@ function App() {
     }
   };
 
-  const handleSubmit = async (goal) => {
+  const handleSubmit = async (goal, humanInTheLoop = false) => {
     try {
       const res = await fetch(`${API_BASE}/tasks`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ goal }),
+        body: JSON.stringify({ goal, human_in_the_loop: humanInTheLoop }),
       });
 
       if (!res.ok) {
@@ -40,10 +40,31 @@ function App() {
       }
 
       const data = await res.json();
-      setCurrentTask({ id: data.id, goal });
+      setCurrentTask({ id: data.id, goal, humanInTheLoop });
       setView('running');
     } catch (err) {
       alert('Error creating task: ' + err.message);
+    }
+  };
+
+  const handleRerun = async (taskId, originalGoal) => {
+    const newGoal = prompt('Adjust the goal (or leave unchanged):', originalGoal);
+    if (newGoal === null) return; // cancelled
+
+    try {
+      const res = await fetch(`${API_BASE}/tasks/${taskId}/rerun`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ goal: newGoal || originalGoal, human_in_the_loop: false }),
+      });
+
+      if (!res.ok) throw new Error('Failed to rerun');
+
+      const data = await res.json();
+      setCurrentTask({ id: data.id, goal: data.goal, humanInTheLoop: data.human_in_the_loop });
+      setView('running');
+    } catch (err) {
+      alert('Error rerunning task: ' + err.message);
     }
   };
 
@@ -52,7 +73,7 @@ function App() {
   };
 
   const handleViewTask = (task) => {
-    setCurrentTask(task);
+    setCurrentTask({ id: task.id, goal: task.goal, humanInTheLoop: false });
     setView('running');
   };
 
@@ -80,7 +101,7 @@ function App() {
           </button>
           <button
             className={`nav-btn ${view === 'history' ? 'active' : ''}`}
-            onClick={() => setView('history')}
+            onClick={() => { setView('history'); fetchHistory(); }}
           >
             History ({history.length})
           </button>
@@ -93,8 +114,10 @@ function App() {
           <TaskRunner
             taskId={currentTask.id}
             goal={currentTask.goal}
+            humanInTheLoop={currentTask.humanInTheLoop}
             onComplete={handleTaskComplete}
             onBack={handleNewTask}
+            onRerun={handleRerun}
           />
         )}
         {view === 'history' && (
@@ -102,6 +125,11 @@ function App() {
             tasks={history}
             onViewTask={handleViewTask}
             onRefresh={fetchHistory}
+            onDeleteTask={async (taskId) => {
+              await fetch(`${API_BASE}/tasks/${taskId}`, { method: 'DELETE' });
+              fetchHistory();
+            }}
+            onRerunTask={(task) => handleRerun(task.id, task.goal)}
           />
         )}
       </main>
