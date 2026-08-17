@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { OrchestratorIcon, GathererIcon, AnalyserIcon, WriterIcon, ResearchIcon } from './Icons';
 import './TaskInput.css';
 
 const EXAMPLES = [
@@ -80,22 +81,22 @@ function TaskInput({ onSubmit }) {
         <h3>How it works</h3>
         <div className="agent-cards">
           <div className="agent-card orchestrator">
-            <div className="agent-icon">🎯</div>
+            <div className="agent-icon"><OrchestratorIcon size={24} /></div>
             <h4>Orchestrator</h4>
             <p>Decomposes your goal, delegates sub-tasks, manages context, enforces reliability limits</p>
           </div>
           <div className="agent-card gatherer">
-            <div className="agent-icon">🔍</div>
+            <div className="agent-icon"><GathererIcon size={24} /></div>
             <h4>Gatherer</h4>
             <p>Collects relevant facts, data, and information on the topic</p>
           </div>
           <div className="agent-card analyser">
-            <div className="agent-icon">🧠</div>
+            <div className="agent-icon"><AnalyserIcon size={24} /></div>
             <h4>Analyser</h4>
             <p>Evaluates findings, identifies patterns, draws conclusions</p>
           </div>
           <div className="agent-card writer">
-            <div className="agent-icon">✍️</div>
+            <div className="agent-icon"><WriterIcon size={24} /></div>
             <h4>Writer</h4>
             <p>Produces a clear, well-structured final briefing</p>
           </div>

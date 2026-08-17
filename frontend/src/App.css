@@ -30,7 +30,8 @@
 }
 
 .title-icon {
-  font-size: 1.5rem;
+  display: flex;
+  align-items: center;
 }
 
 .app-subtitle {

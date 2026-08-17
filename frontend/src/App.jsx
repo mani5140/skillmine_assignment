@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import TaskInput from './components/TaskInput';
 import TaskRunner from './components/TaskRunner';
 import TaskHistory from './components/TaskHistory';
+import { ResearchIcon } from './components/Icons';
 import './App.css';
 
 const API_BASE = '/api';
@@ -87,7 +88,7 @@ function App() {
       <header className="app-header">
         <div className="header-left">
           <h1 className="app-title">
-            <span className="title-icon">🔬</span>
+            <span className="title-icon"><ResearchIcon size={28} /></span>
             Multi-Agent Research Assistant
           </h1>
           <p className="app-subtitle">Orchestrated AI agents working together reliably</p>

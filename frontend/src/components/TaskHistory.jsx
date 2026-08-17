@@ -1,4 +1,5 @@
 import React from 'react';
+import { DeleteIcon, RerunIcon } from './Icons';
 import './TaskHistory.css';
 
 const STATUS_COLORS = {
@@ -69,14 +70,14 @@ function TaskHistory({ tasks, onViewTask, onRefresh, onDeleteTask, onRerunTask }
                   onClick={(e) => handleRerun(e, task)}
                   title="Rerun with adjusted goal"
                 >
-                  ↻
+                  <RerunIcon />
                 </button>
                 <button
                   className="history-action-btn delete"
                   onClick={(e) => handleDelete(e, task.id)}
                   title="Delete from history"
                 >
-                  ✕
+                  <DeleteIcon />
                 </button>
               </div>
             </div>

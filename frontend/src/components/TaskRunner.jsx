@@ -1,23 +1,9 @@
 import React, { useState, useEffect, useRef } from 'react';
 import ReactMarkdown from 'react-markdown';
+import { AgentIcon, StatusIcon, ApprovalIcon } from './Icons';
 import './TaskRunner.css';
 
 const API_BASE = '/api';
-
-const AGENT_ICONS = {
-  orchestrator: '🎯',
-  gatherer: '🔍',
-  analyser: '🧠',
-  writer: '✍️',
-};
-
-const STATUS_ICONS = {
-  pending: '⏳',
-  running: '⚡',
-  completed: '✅',
-  failed: '❌',
-  skipped: '⏭️',
-};
 
 function TaskRunner({ taskId, goal, humanInTheLoop, onComplete, onBack, onRerun }) {
   const [traceEvents, setTraceEvents] = useState([]);
@@ -197,7 +183,7 @@ function TaskRunner({ taskId, goal, humanInTheLoop, onComplete, onBack, onRerun 
       {waitingApproval && (
         <div className="approval-panel">
           <div className="approval-info">
-            <span className="approval-icon">⏸️</span>
+            <span className="approval-icon"><ApprovalIcon /></span>
             <div>
               <strong>Waiting for your approval</strong>
               <p>
@@ -223,7 +209,7 @@ function TaskRunner({ taskId, goal, humanInTheLoop, onComplete, onBack, onRerun 
           <div className="subtask-list">
             {subTasks.map((st) => (
               <div key={st.id} className="subtask-item">
-                <span className="subtask-icon">{STATUS_ICONS[st.status]}</span>
+                <span className="subtask-icon"><StatusIcon status={st.status} /></span>
                 <div className="subtask-info">
                   <div className="subtask-description">{st.description}</div>
                   {st.error && (
@@ -236,7 +222,7 @@ function TaskRunner({ taskId, goal, humanInTheLoop, onComplete, onBack, onRerun 
                   )}
                 </div>
                 <span className="subtask-agent">
-                  {AGENT_ICONS[st.assigned_agent]} {st.assigned_agent}
+                  <AgentIcon role={st.assigned_agent} size={14} /> {st.assigned_agent}
                 </span>
               </div>
             ))}
@@ -258,7 +244,7 @@ function TaskRunner({ taskId, goal, humanInTheLoop, onComplete, onBack, onRerun 
               <div className={`trace-dot ${event.agent}`}></div>
               <div className="trace-content">
                 <div className="trace-message">
-                  <strong>{AGENT_ICONS[event.agent]} {event.agent}</strong>{' '}
+                  <strong><AgentIcon role={event.agent} size={14} /> {event.agent}</strong>{' '}
                   <em>[{event.event_type}]</em> {event.message}
                 </div>
                 <div className="trace-metadata">
