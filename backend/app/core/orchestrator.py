@@ -70,10 +70,34 @@ class Orchestrator:
         self.max_retries = settings.MAX_RETRIES
         self.token_budget = settings.TOKEN_BUDGET
         self.agent_registry = agent_registry or {}
+        self.human_in_the_loop = False
+        self._approval_event: asyncio.Event | None = None
+        self._approval_decision: bool = True
+        self._cancelled = False
 
     def register_agent(self, role: AgentRole, handler: Callable):
         """Register a specialist agent handler."""
         self.agent_registry[role] = handler
+
+    def approve_step(self):
+        """Signal approval for the pending step (human-in-the-loop)."""
+        self._approval_decision = True
+        if self._approval_event:
+            self._approval_event.set()
+
+    def reject_step(self):
+        """Signal rejection for the pending step (human-in-the-loop)."""
+        self._approval_decision = False
+        if self._approval_event:
+            self._approval_event.set()
+
+    def cancel(self):
+        """Cancel the running task."""
+        self._cancelled = True
+        # Also unblock any pending approval
+        if self._approval_event:
+            self._approval_decision = False
+            self._approval_event.set()
 
     async def run(
         self, task: TaskState, emit: Callable[[TraceEvent], None] | None = None
@@ -124,6 +148,18 @@ class Orchestrator:
         task.context = ContextPayload(goal=task.goal)
 
         for sub_task in task.sub_tasks:
+            # Check if cancelled
+            if self._cancelled:
+                _emit(
+                    TraceEvent(
+                        agent=AgentRole.ORCHESTRATOR,
+                        event_type="cancelled",
+                        message="Task cancelled by user.",
+                    )
+                )
+                sub_task.status = SubTaskStatus.SKIPPED
+                continue
+
             # Check step limit
             if task.steps_taken >= self.max_steps:
                 _emit(
@@ -147,6 +183,58 @@ class Orchestrator:
                 )
                 sub_task.status = SubTaskStatus.SKIPPED
                 continue
+
+            # Human-in-the-loop: wait for approval before executing
+            if self.human_in_the_loop:
+                _emit(
+                    TraceEvent(
+                        agent=AgentRole.ORCHESTRATOR,
+                        event_type="waiting_approval",
+                        message=f"Waiting for approval to run: [{sub_task.assigned_agent.value}] {sub_task.description}",
+                        context_snapshot={
+                            "sub_task_id": sub_task.id,
+                            "agent": sub_task.assigned_agent.value,
+                            "description": sub_task.description,
+                        },
+                    )
+                )
+
+                # Wait for user decision
+                self._approval_event = asyncio.Event()
+                self._approval_decision = True
+                try:
+                    await asyncio.wait_for(self._approval_event.wait(), timeout=300)
+                except asyncio.TimeoutError:
+                    _emit(
+                        TraceEvent(
+                            agent=AgentRole.ORCHESTRATOR,
+                            event_type="failed",
+                            message="Approval timeout (5 min). Skipping remaining steps.",
+                        )
+                    )
+                    sub_task.status = SubTaskStatus.SKIPPED
+                    continue
+                finally:
+                    self._approval_event = None
+
+                if not self._approval_decision:
+                    _emit(
+                        TraceEvent(
+                            agent=AgentRole.ORCHESTRATOR,
+                            event_type="skipped",
+                            message=f"Step rejected by user: {sub_task.description[:60]}",
+                        )
+                    )
+                    sub_task.status = SubTaskStatus.SKIPPED
+                    continue
+
+                _emit(
+                    TraceEvent(
+                        agent=AgentRole.ORCHESTRATOR,
+                        event_type="approved",
+                        message=f"Step approved. Proceeding with {sub_task.assigned_agent.value}.",
+                    )
+                )
 
             # Delegate to the appropriate agent
             await self._execute_subtask(task, sub_task, _emit)
