@@ -106,6 +106,12 @@ class TraceEvent(BaseModel):
 
 class TaskCreate(BaseModel):
     goal: str
+    human_in_the_loop: bool = False
+
+
+class TaskRerun(BaseModel):
+    goal: str
+    human_in_the_loop: bool = False
 
 
 class TaskResponse(BaseModel):
