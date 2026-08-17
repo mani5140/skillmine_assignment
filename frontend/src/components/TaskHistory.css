@@ -87,3 +87,45 @@
   align-items: center;
   gap: 0.75rem;
 }
+
+/* Action buttons in history */
+.history-item-right {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.status-badge-inline {
+  padding: 0.25rem 0.6rem;
+  border-radius: 12px;
+  font-size: 0.72rem;
+  font-weight: 600;
+  text-transform: uppercase;
+}
+
+.history-action-btn {
+  width: 28px;
+  height: 28px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 6px;
+  border: 1px solid #475569;
+  background: transparent;
+  color: #94a3b8;
+  font-size: 0.85rem;
+  cursor: pointer;
+  transition: all 0.2s;
+}
+
+.history-action-btn.rerun:hover {
+  border-color: #10b981;
+  color: #10b981;
+  background: #10b98115;
+}
+
+.history-action-btn.delete:hover {
+  border-color: #ef4444;
+  color: #ef4444;
+  background: #ef444415;
+}

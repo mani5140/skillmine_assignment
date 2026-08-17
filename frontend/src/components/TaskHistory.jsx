@@ -9,7 +9,18 @@ const STATUS_COLORS = {
   pending: '#94a3b8',
 };
 
-function TaskHistory({ tasks, onViewTask, onRefresh }) {
+function TaskHistory({ tasks, onViewTask, onRefresh, onDeleteTask, onRerunTask }) {
+  const handleDelete = async (e, taskId) => {
+    e.stopPropagation();
+    if (!confirm('Delete this task?')) return;
+    if (onDeleteTask) await onDeleteTask(taskId);
+  };
+
+  const handleRerun = (e, task) => {
+    e.stopPropagation();
+    if (onRerunTask) onRerunTask(task);
+  };
+
   return (
     <div className="task-history">
       <div className="history-header">
@@ -45,19 +56,28 @@ function TaskHistory({ tasks, onViewTask, onRefresh }) {
               </div>
               <div className="history-item-right">
                 <span
-                  className="status-badge"
+                  className="status-badge-inline"
                   style={{
                     color: STATUS_COLORS[task.status] || '#94a3b8',
                     border: `1px solid ${STATUS_COLORS[task.status] || '#94a3b8'}40`,
-                    padding: '0.25rem 0.6rem',
-                    borderRadius: '12px',
-                    fontSize: '0.72rem',
-                    fontWeight: 600,
-                    textTransform: 'uppercase',
                   }}
                 >
                   {task.status}
                 </span>
+                <button
+                  className="history-action-btn rerun"
+                  onClick={(e) => handleRerun(e, task)}
+                  title="Rerun with adjusted goal"
+                >
+                  ↻
+                </button>
+                <button
+                  className="history-action-btn delete"
+                  onClick={(e) => handleDelete(e, task.id)}
+                  title="Delete from history"
+                >
+                  ✕
+                </button>
               </div>
             </div>
           ))}
